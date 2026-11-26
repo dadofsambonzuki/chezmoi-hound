@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.2
+
+- **A commit can stage an untracked source path, so the count no longer sticks at
+  one.** The check counts every path the source repo's working tree is holding,
+  untracked ones included (`repo`), but `commit` staged only the files git already
+  knew about (`add -u`). A source entry that `chezmoi add` writes fresh for a target
+  the shell keeps at 0600 — `private_shell.json` for `.config/omarchy/shell.json` —
+  was therefore in the count and in no commit: **Capture and commit** answered
+  "nothing to commit", the badge went straight back to one, and no button could
+  clear it. Untracked paths are now named to `git add` one at a time. `-A` stays
+  out on purpose: it would also take anything the source's ignore rules have not
+  caught, and the panel only ever showed the paths it counted.
+- Measured: with an untracked `dot_config/omarchy/private_shell.json` in the
+  source, `commit` stages it, commits it, exits 0, and the next check reads
+  `repo 0`.
+- The same run on this machine's real tree committed the file the badge had been
+  counting, and the source repo's own status is clean afterwards.
+
 ## 1.2.1
 
 - **A generation hermes has not leased yet no longer kills the leg.** 1.1.8 gave the
