@@ -819,10 +819,24 @@ case "$action" in
         done <"$work/status"
 
         # The source repo's own tracked edits, e.g. a hook edited in the repo but
-        # not yet in $HOME. `-u` is deliberate: it commits changes to files git
-        # already knows about and cannot sweep in a stray untracked file the way
-        # `-A` would.
+        # not yet in $HOME.
         gitrepo add -u >/dev/null 2>&1 || true
+
+        # And the untracked paths, named one at a time rather than swept in with
+        # `-A`. They are already part of the count the panel showed - the check
+        # counts every path the working tree is holding, tracked or not - so a
+        # commit that skipped them could never bring the count down. That is how
+        # a source file `chezmoi add` had just written (`private_shell.json`, for
+        # a target the shell keeps at 0600) sat in the count as `??` forever:
+        # `-u` staged nothing, the commit said there was nothing to commit, and
+        # the badge stayed at one however often the button was pressed. Naming
+        # the paths keeps `-A`'s wider net - anything the source's ignore rules
+        # have not caught - out of a commit nobody looked at.
+        gitrepo status --porcelain 2>/dev/null | while IFS= read -r line; do
+            case "$line" in
+                '?? '*) gitrepo add -- "${line#???}" >/dev/null 2>&1 || true ;;
+            esac
+        done
 
         if gitrepo diff --cached --quiet 2>/dev/null; then
             echo "nothing to commit: the source already matches \$HOME"
