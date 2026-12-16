@@ -3,11 +3,15 @@
 # do, behind the panel's two buttons.
 #
 #   chezmoi-hound-act commit [--source DIR] [--message TEXT | --message-file PATH]
+#       [--path TARGET]... [--repo-line 'XY PATH']...
 #       capture the edits this machine has made to managed targets into the
 #       source, commit them, and commit whatever else the source repo's own
 #       working tree is holding. A target deleted here is dropped from the
 #       source as well (`chezmoi forget`), because `add` cannot express a
-#       deletion and the count would otherwise never come down.
+#       deletion and the count would otherwise never come down. With --path and
+#       --repo-line naming the entries the panel showed before confirmation, only
+#       those are captured and staged: an entry that appeared after the reading
+#       is left for the next press, not committed unseen.
 #
 #   chezmoi-hound-act push [--source DIR] [git push args]
 #       push the commits the remote has not seen
@@ -117,6 +121,16 @@ while [ $# -gt 0 ]; do
             ;;
         --path=*)
             paths="${paths:-}${1#--path=}
+"
+            shift
+            ;;
+        --repo-line)
+            repolines="${repolines:-}${2:-}
+"
+            shift 2
+            ;;
+        --repo-line=*)
+            repolines="${repolines:-}${1#--repo-line=}
 "
             shift
             ;;
@@ -745,6 +759,24 @@ case "$action" in
         # minutes old and this is the run that changes the tree.
         chez status 2>/dev/null >"$work/status"
 
+        # What the panel showed before the message entry opened: target paths in
+        # $HOME (--path) and the repo's own porcelain lines (--repo-line). When
+        # either is given, only those entries are captured and staged. The panel
+        # always passes both lists; a bare CLI `commit` passes none and keeps the
+        # whole-tree behaviour.
+        : >"$work/reviewed-paths"
+        : >"$work/reviewed-repo"
+        [ -n "${paths:-}" ] && printf '%s\n' "$paths" | sed '/^$/d' >"$work/reviewed-paths"
+        [ -n "${repolines:-}" ] && printf '%s\n' "$repolines" | sed '/^$/d' >"$work/reviewed-repo"
+        reviewed=0
+        if [ -s "$work/reviewed-paths" ] || [ -s "$work/reviewed-repo" ]; then
+            reviewed=1
+        fi
+        in_reviewed() { # file, value
+            [ -s "$1" ] || return 1
+            grep -Fxq -- "$2" "$1"
+        }
+
         while IFS= read -r line; do
             [ -n "$line" ] || continue
             [ "${#line}" -ge 4 ] || continue
@@ -755,6 +787,10 @@ case "$action" in
             esac
             path=${line#?? }
             [ -n "$path" ] || continue
+            if [ "$reviewed" = 1 ] && ! in_reviewed "$work/reviewed-paths" "$path"; then
+                printf 'left alone, not shown before confirming: %s\n' "$path" >>"$work/left"
+                continue
+            fi
 
             case "$col1$col" in
                 # Column 2 A means "chezmoi apply will create it": the source has
@@ -819,8 +855,25 @@ case "$action" in
         done <"$work/status"
 
         # The source repo's own tracked edits, e.g. a hook edited in the repo but
-        # not yet in $HOME.
-        gitrepo add -u >/dev/null 2>&1 || true
+        # not yet in $HOME. With a reviewed list from the panel only the lines it
+        # showed are staged; a tracked edit that appeared after the reading stays
+        # in the count for the next press rather than entering the commit unseen.
+        if [ "$reviewed" = 1 ]; then
+            gitrepo status --porcelain 2>/dev/null | while IFS= read -r line; do
+                case "$line" in
+                    '?? '*) continue ;;
+                esac
+                if in_reviewed "$work/reviewed-repo" "$line"; then
+                    p=${line#???}
+                    case "$p" in
+                        *" -> "*) gitrepo add -- "${p%% -> *}" "${p#* -> }" >/dev/null 2>&1 || true ;;
+                        *) gitrepo add -- "$p" >/dev/null 2>&1 || true ;;
+                    esac
+                fi
+            done
+        else
+            gitrepo add -u >/dev/null 2>&1 || true
+        fi
 
         # And the untracked paths, named one at a time rather than swept in with
         # `-A`. They are already part of the count the panel showed - the check
@@ -831,10 +884,18 @@ case "$action" in
         # `-u` staged nothing, the commit said there was nothing to commit, and
         # the badge stayed at one however often the button was pressed. Naming
         # the paths keeps `-A`'s wider net - anything the source's ignore rules
-        # have not caught - out of a commit nobody looked at.
+        # have not caught - out of a commit nobody looked at. With a reviewed
+        # list, only the untracked lines the panel showed are staged: anything
+        # that appeared after the panel was drawn is reported and left out.
         gitrepo status --porcelain 2>/dev/null | while IFS= read -r line; do
             case "$line" in
-                '?? '*) gitrepo add -- "${line#???}" >/dev/null 2>&1 || true ;;
+                '?? '*)
+                    if [ "$reviewed" = 1 ] && ! in_reviewed "$work/reviewed-repo" "$line"; then
+                        printf 'left alone, not shown before confirming: %s\n' "${line#???}" >>"$work/left"
+                        continue
+                    fi
+                    gitrepo add -- "${line#???}" >/dev/null 2>&1 || true
+                    ;;
             esac
         done
 

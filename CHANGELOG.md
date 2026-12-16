@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.4
+
+- **Capture and commit stages only what the panel showed.** The panel now names
+  the entries it displayed to `chezmoi-hound-act commit` (`--path` for the drift
+  targets, `--repo-line` for the source repo's porcelain lines); the action
+  captures and stages only those and reports anything that appeared after the
+  reading as `left alone, not shown before confirming`. A source-tree file that
+  was not on the list — e.g. a private file written after the panel was drawn —
+  can no longer enter a commit from a stale screen and then be pushed. A bare
+  CLI `commit` with no lists still captures the whole tree as before.
+- Measured: `tests/hound-commit-reviewed-check.sh` stages the reviewed drift
+  target, the reviewed tracked edit and the reviewed untracked path, leaves the
+  unreviewed drift target, tracked edit and untracked path out (and reports
+  them), and keeps the unreviewed entries in `git status` for the next press.
+
 ## 1.2.3
 
 - **The widget loads on Omarchy 4.5 / 4.6+ (Qt 6.12) again.** Qt 6.12 introduces a

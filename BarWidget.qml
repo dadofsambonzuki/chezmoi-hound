@@ -167,9 +167,9 @@ Panel {
       else if (key === "repo") repo = countOf(value)
       else if (key === "unpushed") unpushed = countOf(value)
       else if (key === "total") total = countOf(value)
-      else if (key === "file") { if (detail.length < 8) detail.push(plain(value)) }
+      else if (key === "file") { if (detail.length < 10) detail.push(plain(value)) }
       else if (key === "commit") { if (commits.length < 8) commits.push(plain(value)) }
-      else if (key === "repofile") { if (repoDetail.length < 8) repoDetail.push(plain(value)) }
+      else if (key === "repofile") { if (repoDetail.length < 10) repoDetail.push(plain(value)) }
       else if (key === "recent") {
         // One record, three tabs: <sha> <when> <subject>.
         var parts = value.split("\t")
@@ -335,6 +335,19 @@ Panel {
       }
     } else {
       args = ["commit"]
+      // What the panel is showing, named one at a time: the drift targets and the
+      // source repo's own uncommitted lines. The script stages only these, so a
+      // source file that appeared after the panel was drawn (the source tree is
+      // writable by anything here) cannot enter a commit the person confirmed
+      // from a stale list - it is reported and left for the next press.
+      for (var j = 0; j < root.detail.length; j++) {
+        var hp = String(root.detail[j]).replace(/^\s+/, "")
+        if (hp !== "") args.push("--path", hp)
+      }
+      for (var k = 0; k < root.repoDetail.length; k++) {
+        var rl = String(root.repoDetail[k])
+        if (rl !== "") args.push("--repo-line", rl)
+      }
       if (root.lastMessage !== "") args.push("--message", root.lastMessage)
     }
     // 180s: capturing a large tree can take a while, and a half-captured tree
