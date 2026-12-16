@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.3
+
+- **The widget loads on Omarchy 4.5 / 4.6+ (Qt 6.12) again.** Qt 6.12 introduces a
+  `QtQuick.Color` type that shadows the shell's bare `Color` singleton. The
+  marketplace compatibility check flagged `BarWidget.qml` for it
+  (`qt612-unqualified-color`): `Color.foreground` (line 569) and `Color.accent`
+  (the message field, around lines 1269-1296). The file now imports
+  `qs.Commons as Commons` beside the unqualified import and uses
+  `Commons.Color.foreground` / `Commons.Color.accent`, as the Omarchy shell
+  plugins do.
+
 ## 1.2.2
 
 - **A commit can stage an untracked source path, so the count no longer sticks at

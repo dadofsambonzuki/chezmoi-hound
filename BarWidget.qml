@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 // Qualified, and only for the multi-line entry: an unqualified
 // QtQuick.Controls import would shadow the kit's own Button and TextField.
@@ -566,7 +567,7 @@ Panel {
       text: root.countText()
       // One colour whether or not there is anything to report: a dimmed zero
       // read as a different kind of number rather than as "nothing to do".
-      color: Color.foreground
+      color: Commons.Color.foreground
       font.family: root.bar ? root.bar.fontFamily : Style.font.family
       font.pixelSize: Math.max(9, Math.round(root.barSize * 0.5))
       renderType: Text.NativeRendering
@@ -1266,8 +1267,8 @@ Panel {
 
             background: BorderSurface {
               id: messageBorder
-              color: Style.controlFill(messageField.activeFocus, messageField.hovered, root.bar.foreground, Color.accent)
-              borderSpec: Border.controlSpec(messageField.activeFocus ? "focus" : (messageField.hovered ? "hover-cursor" : "normal"), root.bar.foreground, Color.accent)
+              color: Style.controlFill(messageField.activeFocus, messageField.hovered, root.bar.foreground, Commons.Color.accent)
+              borderSpec: Border.controlSpec(messageField.activeFocus ? "focus" : (messageField.hovered ? "hover-cursor" : "normal"), root.bar.foreground, Commons.Color.accent)
               radius: Style.cornerRadius
             }
 
@@ -1293,7 +1294,7 @@ Panel {
               placeholderText: "say what this commit does"
               wrapMode: TextEdit.Wrap
               color: root.bar.foreground
-              selectionColor: Style.selectionFillFor(root.bar.foreground, Color.accent)
+              selectionColor: Style.selectionFillFor(root.bar.foreground, Commons.Color.accent)
               selectedTextColor: root.bar.foreground
               placeholderTextColor: Qt.darker(root.bar.foreground, 1.6)
               font.family: root.bar.fontFamily
