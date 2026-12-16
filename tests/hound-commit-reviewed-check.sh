@@ -1,0 +1,105 @@
+#!/bin/sh
+# chezmoi-hound-act commit: with the panel's reviewed list (--path / --repo-line),
+# only the entries that were shown are captured and staged; bare CLI keeps the
+# whole-tree behaviour.
+#
+# A fake `chezmoi` on PATH stands in for the real one; a throwaway git repo is
+# the source. Checks:
+#
+#   1. a reviewed drift target is captured; an unreviewed one is reported
+#      "left alone, not shown before confirming" and never passed to `chezmoi add`.
+#   2. a reviewed untracked repo path and a reviewed tracked edit are committed.
+#   3. an unreviewed untracked path (e.g. a private file that appeared after the
+#      panel was drawn) and an unreviewed tracked edit are NOT committed, and
+#      remain in the repo's status for the next press.
+#   4. with no --path / --repo-line (a bare CLI `commit`), everything is committed
+#      as before.
+set -u
+
+ACT=${ACT:-/home/nathan-day/Projects/chezmoi-hound/bin/chezmoi-hound-act}
+W=$(mktemp -d "${TMPDIR:-/tmp}/hound-commit-test.XXXXXX") || exit 1
+trap 'rm -rf "$W"' EXIT INT TERM
+
+pass=0; fail=0
+ok() { printf 'ok   %s\n' "$1"; pass=$((pass + 1)); }
+no() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
+
+mkdir -p "$W/bin" "$W/home"
+cat > "$W/bin/chezmoi" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+cmd=""
+for a in "$@"; do
+  case "$a" in
+    status) cmd=status ;;
+    add) cmd=add ;;
+  esac
+done
+case "$cmd" in
+  status)
+    printf ' M .bashrc\n'
+    printf ' M .late\n'
+    ;;
+  add)
+    printf 'added %s\n' "$*" >> "$ADDS"
+    ;;
+esac
+exit 0
+EOF
+chmod +x "$W/bin/chezmoi"
+
+mk_repo() {
+  rm -rf "$W/src" "$W/home" && mkdir -p "$W/home" && git -C "$W" init -q src && (
+    cd "$W/src" || exit 1
+    git config user.name t; git config user.email t@example.com; git config commit.gpgsign false
+    printf 'one\n' > dot_tracked
+    printf 'one\n' > dot_other
+    git add -A && git commit -qm base
+    printf 'two\n' >> dot_tracked
+    printf 'two\n' >> dot_other
+    printf '{\n}\n' > shown.json
+    printf 'secret\n' > unseen.json
+  )
+}
+
+export PATH="$W/bin:$PATH" CALLS="$W/calls" ADDS="$W/adds"
+
+echo "chezmoi-hound-act commit, against a fake chezmoi:"
+echo
+
+echo "== reviewed list (the panel's args) =="
+mk_repo
+: > "$CALLS"; : > "$ADDS"
+out=$(HOME="$W/home" sh "$ACT" commit --source "$W/src" \
+  --path .bashrc \
+  --repo-line '?? shown.json' --repo-line ' M dot_tracked' \
+  --message 'reviewed commit' 2>&1)
+echo "$out" | sed 's/^/     /'
+staged=$(git -C "$W/src" show --name-only --format= HEAD | sort | tr '\n' ' ')
+echo "     staged: $staged"
+case "$staged" in *shown.json*) ok "reviewed untracked path is committed" ;; *) no "reviewed untracked path is committed ($staged)" ;; esac
+case "$staged" in *dot_tracked*) ok "reviewed tracked edit is committed" ;; *) no "reviewed tracked edit is committed ($staged)" ;; esac
+case "$staged" in *unseen.json*) no "unreviewed untracked path is NOT committed" ;; *) ok "unreviewed untracked path is NOT committed" ;; esac
+case "$staged" in *dot_other*) no "unreviewed tracked edit is NOT committed" ;; *) ok "unreviewed tracked edit is NOT committed" ;; esac
+case "$out" in *'left alone, not shown before confirming: .late'*) ok "unreviewed drift target is left alone and reported" ;; *) no "unreviewed drift target is left alone and reported" ;; esac
+case "$out" in *'left alone, not shown before confirming: unseen.json'*) ok "unreviewed untracked path is reported left alone" ;; *) no "unreviewed untracked path is reported left alone" ;; esac
+case "$(cat "$ADDS")" in *'.bashrc'*) ok "reviewed drift target is captured" ;; *) no "reviewed drift target is captured ($(cat "$ADDS"))" ;; esac
+case "$(cat "$ADDS")" in *'.late'*) no "unreviewed drift target is not captured" ;; *) ok "unreviewed drift target is not captured" ;; esac
+
+rest=$(git -C "$W/src" status --porcelain | sort | tr '\n' '|')
+case "$rest" in *' M dot_other'*'?? unseen.json'*) ok "unreviewed entries remain for the next press" ;; *) no "unreviewed entries remain for the next press ($rest)" ;; esac
+
+echo "== bare CLI (no reviewed list: whole-tree, as before) =="
+mk_repo
+: > "$CALLS"; : > "$ADDS"
+out=$(HOME="$W/home" sh "$ACT" commit --source "$W/src" --message 'cli commit' 2>&1)
+echo "$out" | sed 's/^/     /'
+staged=$(git -C "$W/src" show --name-only --format= HEAD | sort | tr '\n' ' ')
+echo "     staged: $staged"
+case "$staged" in *shown.json*unseen.json*|*unseen.json*shown.json*) ok "bare CLI commits untracked entries too" ;; *) no "bare CLI commits untracked entries too ($staged)" ;; esac
+case "$staged" in *dot_tracked*dot_other*|*dot_other*dot_tracked*) ok "bare CLI commits tracked edits too" ;; *) no "bare CLI commits tracked edits too ($staged)" ;; esac
+case "$out" in *'captured: .bashrc'*) ok "bare CLI captured drift targets" ;; *) no "bare CLI captured drift targets" ;; esac
+
+echo
+printf '%s ok, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
