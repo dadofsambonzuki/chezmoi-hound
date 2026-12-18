@@ -129,7 +129,12 @@ if ! git -C "$srcdir" rev-parse --git-dir >/dev/null 2>&1; then
     exit 0
 fi
 
-git -C "$srcdir" status --porcelain >"$work/repo" 2>/dev/null || true
+# Untracked directories are listed file by file: porcelain's default collapses
+# a whole directory into one `?? dir/` line, and a commit answering that one
+# line would also take a file written inside the directory after the panel was
+# drawn. `--untracked-files=all` makes each untracked path its own line, so the
+# panel can show it and `commit` can match the exact file that was reviewed.
+git -C "$srcdir" status --porcelain --untracked-files=all >"$work/repo" 2>/dev/null || true
 while IFS= read -r line; do
     [ -n "$line" ] || continue
     repo=$((repo + 1))

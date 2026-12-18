@@ -254,7 +254,9 @@ status_paths() {
 paths_now() {
     {
         status_paths
-        gitrepo status --porcelain 2>/dev/null | sed 's/^...//'
+        # `--untracked-files=all`: one line per untracked file, never a collapsed
+        # `?? dir/` that names a directory the commit would then sweep whole.
+        gitrepo status --porcelain --untracked-files=all 2>/dev/null | sed 's/^...//'
     } | sort -u | head -20
 }
 
@@ -270,7 +272,7 @@ paths_now() {
 drift_preview() {
     {
         status_paths | sed 's/^/edited here: /'
-        gitrepo status --porcelain 2>/dev/null | sed 's/^/in the repo: /'
+        gitrepo status --porcelain --untracked-files=all 2>/dev/null | sed 's/^/in the repo: /'
         printf '\n'
         { chez diff -x scripts 2>/dev/null; gitrepo diff HEAD 2>/dev/null; } | head -c 12000
     }
@@ -859,7 +861,7 @@ case "$action" in
         # showed are staged; a tracked edit that appeared after the reading stays
         # in the count for the next press rather than entering the commit unseen.
         if [ "$reviewed" = 1 ]; then
-            gitrepo status --porcelain 2>/dev/null | while IFS= read -r line; do
+            gitrepo status --porcelain --untracked-files=all 2>/dev/null | while IFS= read -r line; do
                 case "$line" in
                     '?? '*) continue ;;
                 esac
@@ -887,7 +889,11 @@ case "$action" in
         # have not caught - out of a commit nobody looked at. With a reviewed
         # list, only the untracked lines the panel showed are staged: anything
         # that appeared after the panel was drawn is reported and left out.
-        gitrepo status --porcelain 2>/dev/null | while IFS= read -r line; do
+        # `--untracked-files=all` expands an untracked directory to its files, so
+        # the panel shows and reviews each file. With plain porcelain a single
+        # `?? dir/` line would be faithful to the list and still let a private
+        # file written into that directory afterwards into the commit.
+        gitrepo status --porcelain --untracked-files=all 2>/dev/null | while IFS= read -r line; do
             case "$line" in
                 '?? '*)
                     if [ "$reviewed" = 1 ] && ! in_reviewed "$work/reviewed-repo" "$line"; then

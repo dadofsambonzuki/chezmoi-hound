@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.5
+
+- **An untracked directory is reviewed file by file.** Git's default
+  `status --porcelain` collapses an untracked directory into one `?? dir/`
+  line, so a private file written into a directory the panel was showing after
+  the panel was drawn could enter a commit made from that line and then be
+  pushed unseen (follow-up to the 1.2.4 capture review). The check and the
+  action now both read `git status --porcelain --untracked-files=all`: the
+  panel lists and the reviewed list names each untracked file, and a file that
+  appears inside the directory afterwards is reported `left alone, not shown
+  before confirming` and stays in `git status` for the next press.
+- Measured: `tests/hound-commit-reviewed-check.sh` (18 ok / 0 failed) adds an
+  untracked-directory fixture — the reviewed file in it is committed, a late
+  private file in it is not and is reported.
+
 ## 1.2.4
 
 - **Capture and commit stages only what the panel showed.** The panel now names
