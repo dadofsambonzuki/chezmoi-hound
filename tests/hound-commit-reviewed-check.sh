@@ -12,11 +12,15 @@
 #   3. an unreviewed untracked path (e.g. a private file that appeared after the
 #      panel was drawn) and an unreviewed tracked edit are NOT committed, and
 #      remain in the repo's status for the next press.
-#   4. with no --path / --repo-line (a bare CLI `commit`), everything is committed
+#   4. an untracked directory is listed file by file (not as one `?? dir/`
+#      line), and a file added inside it after the reading is left out while the
+#      reviewed file in that directory is committed.
+#   5. with no --path / --repo-line (a bare CLI `commit`), everything is committed
 #      as before.
 set -u
 
 ACT=${ACT:-/home/nathan-day/Projects/chezmoi-hound/bin/chezmoi-hound-act}
+CHECK=${CHECK:-/home/nathan-day/Projects/chezmoi-hound/bin/chezmoi-hound-check}
 W=$(mktemp -d "${TMPDIR:-/tmp}/hound-commit-test.XXXXXX") || exit 1
 trap 'rm -rf "$W"' EXIT INT TERM
 
@@ -88,6 +92,37 @@ case "$(cat "$ADDS")" in *'.late'*) no "unreviewed drift target is not captured"
 
 rest=$(git -C "$W/src" status --porcelain | sort | tr '\n' '|')
 case "$rest" in *' M dot_other'*'?? unseen.json'*) ok "unreviewed entries remain for the next press" ;; *) no "unreviewed entries remain for the next press ($rest)" ;; esac
+
+echo "== untracked directory: listed and staged file by file =="
+mk_repo
+mkdir -p "$W/src/notes"
+printf 'visible\n' > "$W/src/notes/visible.txt"
+: > "$CALLS"; : > "$ADDS"
+check_out=$(HOME="$W/home" "$CHECK" --source "$W/src" 2>&1)
+if printf '%s\n' "$check_out" | grep -qE '^repofile[[:space:]]+\?\? notes/visible\.txt$'; then
+  ok "check lists the file inside an untracked directory"
+else
+  no "check lists the file inside an untracked directory"
+fi
+if printf '%s\n' "$check_out" | grep -qE '^repofile[[:space:]]+\?\? notes/$'; then
+  no "check does not collapse the untracked directory"
+else
+  ok "check does not collapse the untracked directory"
+fi
+# A private file lands in the displayed directory after the panel/list was read.
+printf 'private\n' > "$W/src/notes/private.txt"
+out=$(HOME="$W/home" sh "$ACT" commit --source "$W/src" \
+  --path .bashrc \
+  --repo-line '?? notes/visible.txt' --repo-line '?? shown.json' --repo-line ' M dot_tracked' \
+  --message 'reviewed directory commit' 2>&1)
+echo "$out" | sed 's/^/     /'
+staged=$(git -C "$W/src" show --name-only --format= HEAD | sort | tr '\n' ' ')
+echo "     staged: $staged"
+case "$staged" in *notes/visible.txt*) ok "reviewed file inside an untracked directory is committed" ;; *) no "reviewed file inside an untracked directory is committed ($staged)" ;; esac
+case "$staged" in *notes/private.txt*) no "late file inside a reviewed directory is NOT committed" ;; *) ok "late file inside a reviewed directory is NOT committed" ;; esac
+case "$out" in *'left alone, not shown before confirming: notes/private.txt'*) ok "late file inside a reviewed directory is reported left alone" ;; *) no "late file inside a reviewed directory is reported left alone" ;; esac
+rest=$(git -C "$W/src" status --porcelain | sort | tr '\n' '|')
+case "$rest" in *'?? notes/private.txt'*) ok "late file inside a reviewed directory remains for the next press" ;; *) no "late file inside a reviewed directory remains for the next press ($rest)" ;; esac
 
 echo "== bare CLI (no reviewed list: whole-tree, as before) =="
 mk_repo
