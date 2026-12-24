@@ -15,7 +15,9 @@
 #   4. an untracked directory is listed file by file (not as one `?? dir/`
 #      line), and a file added inside it after the reading is left out while the
 #      reviewed file in that directory is committed.
-#   5. with no --path / --repo-line (a bare CLI `commit`), everything is committed
+#   5. a reviewed filename that looks like a pathspec (`*`) is staged literally:
+#      only that file is committed, never an unreviewed file it would match.
+#   6. with no --path / --repo-line (a bare CLI `commit`), everything is committed
 #      as before.
 set -u
 
@@ -123,6 +125,29 @@ case "$staged" in *notes/private.txt*) no "late file inside a reviewed directory
 case "$out" in *'left alone, not shown before confirming: notes/private.txt'*) ok "late file inside a reviewed directory is reported left alone" ;; *) no "late file inside a reviewed directory is reported left alone" ;; esac
 rest=$(git -C "$W/src" status --porcelain | sort | tr '\n' '|')
 case "$rest" in *'?? notes/private.txt'*) ok "late file inside a reviewed directory remains for the next press" ;; *) no "late file inside a reviewed directory remains for the next press ($rest)" ;; esac
+
+echo "== reviewed filename with pathspec characters is staged literally =="
+mk_repo
+printf 'star\n' > "$W/src/*"
+: > "$CALLS"; : > "$ADDS"
+out=$(HOME="$W/home" sh "$ACT" commit --source "$W/src" \
+  --path .bashrc \
+  --repo-line '?? *' \
+  --message 'star commit' 2>&1)
+echo "$out" | sed 's/^/     /'
+committed=$(git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | sort | tr '\n' ' ')
+echo "     committed: $committed"
+if git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq '*'; then
+  ok "reviewed star-named untracked file is committed"
+else
+  no "reviewed star-named untracked file is committed"
+fi
+if git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq 'unseen.json'; then
+  no "unreviewed file is NOT swept in by a star pathspec"
+else
+  ok "unreviewed file is NOT swept in by a star pathspec"
+fi
+case "$out" in *'left alone, not shown before confirming: unseen.json'*) ok "unreviewed file beside a star-named file is reported left alone" ;; *) no "unreviewed file beside a star-named file is reported left alone" ;; esac
 
 echo "== bare CLI (no reviewed list: whole-tree, as before) =="
 mk_repo
