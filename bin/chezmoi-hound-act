@@ -860,6 +860,9 @@ case "$action" in
         # not yet in $HOME. With a reviewed list from the panel only the lines it
         # showed are staged; a tracked edit that appeared after the reading stays
         # in the count for the next press rather than entering the commit unseen.
+        # Every path is bound literally (`--literal-pathspecs`): a reviewed name
+        # is a filename, not a Git pathspec, so a file called `*` or `:(glob)...`
+        # cannot sweep in anything else that happens to match it.
         if [ "$reviewed" = 1 ]; then
             gitrepo status --porcelain --untracked-files=all 2>/dev/null | while IFS= read -r line; do
                 case "$line" in
@@ -868,8 +871,8 @@ case "$action" in
                 if in_reviewed "$work/reviewed-repo" "$line"; then
                     p=${line#???}
                     case "$p" in
-                        *" -> "*) gitrepo add -- "${p%% -> *}" "${p#* -> }" >/dev/null 2>&1 || true ;;
-                        *) gitrepo add -- "$p" >/dev/null 2>&1 || true ;;
+                        *" -> "*) gitrepo --literal-pathspecs add -- "${p%% -> *}" "${p#* -> }" >/dev/null 2>&1 || true ;;
+                        *) gitrepo --literal-pathspecs add -- "$p" >/dev/null 2>&1 || true ;;
                     esac
                 fi
             done
@@ -893,6 +896,10 @@ case "$action" in
         # the panel shows and reviews each file. With plain porcelain a single
         # `?? dir/` line would be faithful to the list and still let a private
         # file written into that directory afterwards into the commit.
+        # `--literal-pathspecs` binds each reviewed name to that exact filename:
+        # without it `git add -- "$name"` reads a `*`, `?` or `:(...)` glob/magic
+        # in an untracked filename as a pathspec and can stage a private file
+        # that was never on the list.
         gitrepo status --porcelain --untracked-files=all 2>/dev/null | while IFS= read -r line; do
             case "$line" in
                 '?? '*)
@@ -900,7 +907,7 @@ case "$action" in
                         printf 'left alone, not shown before confirming: %s\n' "${line#???}" >>"$work/left"
                         continue
                     fi
-                    gitrepo add -- "${line#???}" >/dev/null 2>&1 || true
+                    gitrepo --literal-pathspecs add -- "${line#???}" >/dev/null 2>&1 || true
                     ;;
             esac
         done

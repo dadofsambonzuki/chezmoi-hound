@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.6
+
+- **Reviewed filenames are staged literally, not as Git pathspecs.** The 1.2.5
+  review follow-up found that `git add -- <reviewed name>` still reads a `*`,
+  `?` or `:(...)` pathspec magic in an untracked filename as a pattern: a
+  reviewed file called `*` could stage an unreviewed private file too (medium,
+  issue #18606 comment 7837267675). Every path staged from the reviewed list now
+  goes through `git --literal-pathspecs add --`, for tracked edits and renames
+  as well as untracked files, so the name the panel showed is the only file
+  staged.
+- Measured: `tests/hound-commit-reviewed-check.sh` (21 ok / 0 failed) adds the
+  `*` filename fixture — the reviewed `*` file is committed while `unseen.json`
+  beside it is not and is reported left alone.
+
 ## 1.2.5
 
 - **An untracked directory is reviewed file by file.** Git's default
