@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.11
+
+- **Credential-test Git isolation also clears `GIT_CONFIG`.** Inherited
+  `GIT_CONFIG` could redirect the three fixture `git config` writes to a
+  caller-selected file outside the disposable repository (review comment
+  8125555100 at e5df4b9). `GIT_CONFIG` and `GIT_CONFIG_SYSTEM` are now unset
+  before any Git invocation, and the fixture's own config file is targeted
+  explicitly with `git config --file "$SRC/.git/config"`.
+- Measured: `tests/hound-credcheck.sh` exits 0 with `argv_leak=[]` for all five
+  agents even when run with an inherited `GIT_CONFIG` pointing at a caller
+  file, and that caller file is left byte-identical; commit-reviewed 24 ok,
+  ignore 6 ok, apply 11 ok.
+
 ## 1.2.10
 
 - **The whole brief stays on the protected input path for every agent.**
