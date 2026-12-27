@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.7
+
+- **A reviewed commit takes only the files the panel showed, not the whole
+  index.** The 1.2.6 review follow-up found that `git commit` still committed
+  anything already staged in the source repo, even when the confirmation list
+  omitted it (medium, issue #18606 comment 8091845057). Reviewed commits now
+  pass the paths this run staged to `git commit --only --pathspec-from-file=`,
+  so unrelated index entries stay staged for their own commit. A bare CLI
+  `commit` with no lists still commits the whole index as before.
+- **`ignore` refuses a symlinked `.chezmoiignore`.** The same review found the
+  repository-only ignore action appended through `.chezmoiignore` when it was a
+  symlink, which could modify another user-writable file (medium). The action
+  now refuses a symlink (and a non-regular file) before reading or appending.
+- Measured: `tests/hound-commit-reviewed-check.sh` (24 ok / 0 failed) adds a
+  pre-staged-file fixture; `tests/hound-ignore-check.sh` (6 ok / 0 failed)
+  covers the normal append and the refused symlink with its target untouched.
+
 ## 1.2.6
 
 - **Reviewed filenames are staged literally, not as Git pathspecs.** The 1.2.5

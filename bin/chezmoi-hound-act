@@ -768,6 +768,11 @@ case "$action" in
         # whole-tree behaviour.
         : >"$work/reviewed-paths"
         : >"$work/reviewed-repo"
+        # The exact files this run staged from the reviewed list. A reviewed
+        # commit passes only these to `git commit --only`, so anything someone
+        # had already staged in the index but did not see in the panel cannot
+        # ride along into the commit and a later push.
+        : >"$work/commit-paths"
         [ -n "${paths:-}" ] && printf '%s\n' "$paths" | sed '/^$/d' >"$work/reviewed-paths"
         [ -n "${repolines:-}" ] && printf '%s\n' "$repolines" | sed '/^$/d' >"$work/reviewed-repo"
         reviewed=0
@@ -871,8 +876,16 @@ case "$action" in
                 if in_reviewed "$work/reviewed-repo" "$line"; then
                     p=${line#???}
                     case "$p" in
-                        *" -> "*) gitrepo --literal-pathspecs add -- "${p%% -> *}" "${p#* -> }" >/dev/null 2>&1 || true ;;
-                        *) gitrepo --literal-pathspecs add -- "$p" >/dev/null 2>&1 || true ;;
+                        *" -> "*)
+                            if gitrepo --literal-pathspecs add -- "${p%% -> *}" "${p#* -> }" >/dev/null 2>&1; then
+                                printf '%s\n%s\n' "${p%% -> *}" "${p#* -> }" >>"$work/commit-paths"
+                            fi
+                            ;;
+                        *)
+                            if gitrepo --literal-pathspecs add -- "$p" >/dev/null 2>&1; then
+                                printf '%s\n' "$p" >>"$work/commit-paths"
+                            fi
+                            ;;
                     esac
                 fi
             done
@@ -907,15 +920,27 @@ case "$action" in
                         printf 'left alone, not shown before confirming: %s\n' "${line#???}" >>"$work/left"
                         continue
                     fi
-                    gitrepo --literal-pathspecs add -- "${line#???}" >/dev/null 2>&1 || true
+                    if gitrepo --literal-pathspecs add -- "${line#???}" >/dev/null 2>&1; then
+                        printf '%s\n' "${line#???}" >>"$work/commit-paths"
+                    fi
                     ;;
             esac
         done
 
-        if gitrepo diff --cached --quiet 2>/dev/null; then
+        commit_ready=1
+        if [ "$reviewed" = 1 ]; then
+            [ -s "$work/commit-paths" ] || commit_ready=0
+        elif gitrepo diff --cached --quiet 2>/dev/null; then
+            commit_ready=0
+        fi
+        if [ "$commit_ready" = 0 ]; then
             echo "nothing to commit: the source already matches \$HOME"
         else
-            printf 'staged %s file(s)\n' "$(gitrepo diff --cached --name-only | grep -c . )"
+            if [ "$reviewed" = 1 ]; then
+                printf 'staged %s file(s)\n' "$(sort -u "$work/commit-paths" | grep -c .)"
+            else
+                printf 'staged %s file(s)\n' "$(gitrepo diff --cached --name-only | grep -c . )"
+            fi
             # The panel's entry, or a file when a shell made quoting awkward.
             # An empty entry is left empty: --allow-empty-message commits the
             # blank the person chose, where substituting wording they did not
@@ -929,7 +954,16 @@ case "$action" in
                 *[![:space:]]*) ;;
                 *) blank="--allow-empty-message" ;;
             esac
-            if printf '%s\n' "$message" | gitrepo commit -q $blank -F -; then
+            if [ "$reviewed" = 1 ]; then
+                # `--only` with the paths this run staged: the commit takes just
+                # those files and leaves anything else already in the index for
+                # its own commit.
+                printf '%s\n' "$message" | gitrepo --literal-pathspecs commit -q $blank -F - \
+                    --only --pathspec-from-file="$work/commit-paths"
+            else
+                printf '%s\n' "$message" | gitrepo commit -q $blank -F -
+            fi
+            if [ "$?" -eq 0 ]; then
                 subject=$(gitrepo log -1 --format='%s')
                 case "$subject" in
                     *[![:space:]]*) ;;
@@ -964,6 +998,18 @@ case "$action" in
         work=$(mktemp -d "${TMPDIR:-/tmp}/chezmoi-hound-act.XXXXXX") || exit 0
         trap 'rm -rf "$work"' EXIT INT TERM
         ignorefile=$srcdir/.chezmoiignore
+        # The ignore file belongs to the source repository. Refuse to read or
+        # append through a symlink: `.chezmoiignore` pointing elsewhere would
+        # let the repository-only ignore action modify another user-writable
+        # file, or create the target of a dangling link.
+        if [ -L "$ignorefile" ]; then
+            echo "refusing to edit $ignorefile: it is a symlink"
+            exit 1
+        fi
+        if [ -e "$ignorefile" ] && [ ! -f "$ignorefile" ]; then
+            echo "refusing to edit $ignorefile: it is not a regular file"
+            exit 1
+        fi
         added=0
         kept=0
         : >"$work/added"
