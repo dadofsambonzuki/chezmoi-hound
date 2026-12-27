@@ -432,6 +432,12 @@ ai_run() {
                 ai_key_env=$(printf '%s' "$hp" | tr 'a-z-' 'A-Z_')_API_KEY
             fi ;;
     esac
+    # The provider name becomes an environment variable name; only a plain
+    # identifier is ever looked up, and the lookup itself is a direct printenv
+    # (never shell evaluation of the value or name).
+    case "$ai_key_env" in
+        *[!A-Za-z0-9_]*) ai_key_env="" ;;
+    esac
     # And the command itself has to be resolved out here, before the sandbox
     # exists. The shell that presses Suggest finds some agents as a wrapper in
     # $HOME/.local/bin and the rest through a mise shim in
@@ -664,7 +670,7 @@ HOUNDPLUGIN
     [ "$in_ai" = hermes ] && env_opts="$env_opts --setenv HERMES_DISABLE_LAZY_INSTALLS 1"
     keyname=""
     if [ -n "$ai_key_env" ]; then
-        eval "key_value=\${$ai_key_env:-}"
+        key_value=$(printenv "$ai_key_env" 2>/dev/null) || key_value=""
         if [ -n "$key_value" ] && [ -n "$share" ]; then
             printf '%s' "$key_value" > "$share/key" 2>/dev/null || true
             chmod 600 "$share/key" 2>/dev/null || true

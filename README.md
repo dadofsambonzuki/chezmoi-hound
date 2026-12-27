@@ -25,9 +25,10 @@ Clicking the number shows you a list of the drifted files and/or local commits, 
 
 ## Install
 
-Omarchy 4 (Quattro) with the Omarchy shell:
+Manual setup is required because Omarchy does not ship `chezmoi`, which this plugin needs to read your dotfile drift. Install it first; the `omarchy plugin add` command only clones and enables the plugin.
 
 ```sh
+omarchy-pkg-add chezmoi
 omarchy plugin add https://github.com/dadofsambonzuki/chezmoi-hound.git --enable --yes
 ```
 
@@ -45,11 +46,11 @@ default.
 
 ### Requirements
 
-External dependencies, all of which an Omarchy machine already has:
+[`chezmoi`](https://www.chezmoi.io/) is an external dependency and is **not** installed by Omarchy or by the plugin. The other tools below are part of an Omarchy machine, or needed only for the optional Suggest action:
 
 | Dependency | Why | Version |
 | --- | --- | --- |
-| [`chezmoi`](https://www.chezmoi.io/) | reads the drift in `$HOME` | any v2 (`chezmoi status`, `chezmoi source-path`) |
+| [`chezmoi`](https://www.chezmoi.io/) | reads the drift in `$HOME` | any v2 (`chezmoi status`, `chezmoi source-path`) — **install separately** |
 | `git` | the source repo's working tree and its unpushed commits | any |
 | `omarchy-launch-floating-terminal-with-presentation` | the panel's **Full details** button | ships with Omarchy |
 | [`bubblewrap`](https://github.com/containers/bubblewrap) | the sandbox a **Suggest** run happens inside — **Suggest** does not run without it | any with overlays (`--overlay-src` + `--tmp-overlay`) |
@@ -234,8 +235,9 @@ The plugin is two POSIX `sh` scripts plus one QML file:
   in the panel; it never empties the badge or invents a number.
 - A reading is refused outright unless the three counts add up to the total.
 - **Suggest** is the only part that runs anything beyond `chezmoi` and `git`: it
-  pipes the drift to your default agent's *non-interactive* mode — `hermes -z`,
-  `claude -p`, `codex exec`, `gemini -p`, `opencode run` — and does nothing at
+  pipes the drift to your default agent's *non-interactive* mode — `claude -p`,
+  `codex exec`, `gemini --approval-mode plan`, `opencode run`,
+  `hermes chat --query-file` — and does nothing at
   all when your agent is not one of those. The agent is given no tools to act
   with, and runs in a `bubblewrap` namespace holding nothing of yours beyond that
   agent's own credential file and its own runtime; without `bubblewrap` there is no

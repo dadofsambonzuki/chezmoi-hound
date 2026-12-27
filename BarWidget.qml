@@ -94,6 +94,10 @@ Panel {
   property var notes: []
   property string stamp: ""
   property string reportedSource: ""
+  // The exact source path the reading used; reportedSource above is its display
+  // form. Apply/Ignore confirmations freeze this so the action cannot follow a
+  // later change of the source-directory setting.
+  property string reportedSourceRaw: ""
   property string branchName: ""
   property string upstream: ""
   property string problem: ""
@@ -144,6 +148,9 @@ Panel {
   // The matching display strings, frozen with confirmedPaths so the panel names
   // exactly the files that pressing the button will affect.
   property var confirmedDetail: []
+  // The source directory the confirmed reading came from; Apply/Ignore use this
+  // snapshot rather than whatever the setting says when the button is pressed.
+  property string confirmedSource: ""
   // The apply confirm - same shape, same reason for asking: it is the only
   // action here that writes to $HOME.
   property bool applying: false       // the apply-the-source confirm is open
@@ -166,7 +173,7 @@ Panel {
     var home = -1, repo = -1, unpushed = -1, total = -1
     var detail = [], commits = [], repoDetail = [], notes = [], recent = []
     var rawDetail = [], rawRepoDetail = []
-    var src = "", branch = "", upstream = "", stamp = "", problem = ""
+    var src = "", rawSrc = "", branch = "", upstream = "", stamp = "", problem = ""
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i]
@@ -202,7 +209,7 @@ Panel {
       }
       else if (key === "note") { if (notes.length < 4) notes.push(plain(value)) }
       else if (key === "error") problem = plain(value)
-      else if (key === "source") src = plain(value)
+      else if (key === "source") { src = plain(value); rawSrc = value }
       else if (key === "branch") branch = plain(value)
       else if (key === "upstream") upstream = plain(value)
       else if (key === "stamp") stamp = value.substring(0, 32)
@@ -230,6 +237,7 @@ Panel {
     root.recentCommits = recent
     root.notes = notes
     root.reportedSource = src
+    root.reportedSourceRaw = rawSrc
     root.branchName = branch
     root.upstream = upstream
     root.stamp = stamp
@@ -374,17 +382,23 @@ Panel {
       }
       if (root.lastMessage !== "") args.push("--message", root.lastMessage)
     }
+    var actionSource
+    if (what === "ignore" || what === "apply") {
+      actionSource = root.confirmedSource
+    }
     // 180s: capturing a large tree can take a while, and a half-captured tree
     // abandoned by a timeout is worse than a slow button.
-    actionProc.command = withSource(["/usr/bin/timeout", "-k", "2", "180", root.actScript].concat(args))
+    actionProc.command = withSource(["/usr/bin/timeout", "-k", "2", "180", root.actScript].concat(args), actionSource)
     actionProc.running = true
   }
 
   // The source argument is appended in exactly one place, so no call can forget
-  // it and read a different tree than the badge is showing.
-  function withSource(args) {
+  // it and read a different tree than the badge is showing. Apply/Ignore pass
+  // the source directory frozen at confirmation instead of the live setting.
+  function withSource(args, sourceOverride) {
     var out = [].concat(args)
-    if (root.sourceDir !== "") out.push("--source", root.sourceDir)
+    var src = sourceOverride === undefined ? root.sourceDir : String(sourceOverride)
+    if (src !== "") out.push("--source", src)
     return out
   }
 
@@ -444,12 +458,14 @@ Panel {
   function askIgnore() {
     root.confirmedPaths = []
     root.confirmedDetail = []
+    root.confirmedSource = ""
     if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.applying = false
     root.undoRow = ""
     root.confirmedPaths = root.rawDetail.slice()
     root.confirmedDetail = root.detail.slice()
+    root.confirmedSource = root.reportedSourceRaw !== "" ? root.reportedSourceRaw : root.sourceDir
     root.ignoring = true
   }
 
@@ -457,6 +473,7 @@ Panel {
     root.ignoring = false
     root.confirmedPaths = []
     root.confirmedDetail = []
+    root.confirmedSource = ""
   }
 
   function runIgnore() {
@@ -474,12 +491,14 @@ Panel {
   function askApply() {
     root.confirmedPaths = []
     root.confirmedDetail = []
+    root.confirmedSource = ""
     if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.ignoring = false
     root.undoRow = ""
     root.confirmedPaths = root.rawDetail.slice()
     root.confirmedDetail = root.detail.slice()
+    root.confirmedSource = root.reportedSourceRaw !== "" ? root.reportedSourceRaw : root.sourceDir
     root.applying = true
   }
 
@@ -487,6 +506,7 @@ Panel {
     root.applying = false
     root.confirmedPaths = []
     root.confirmedDetail = []
+    root.confirmedSource = ""
   }
 
   function runApply() {

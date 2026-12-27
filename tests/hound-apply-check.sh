@@ -20,7 +20,16 @@ SRC=${SRC:-/home/nathan-day/Projects/infra/dotfiles}
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/hound-apply-test.XXXXXX") || exit 1
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
-mkdir -p "$WORK/bin"
+mkdir -p "$WORK/bin" "$WORK/home" "$WORK/runtime"
+chmod 700 "$WORK/runtime"
+export HOME="$WORK/home"
+export XDG_CONFIG_HOME="$WORK/home/.config"
+export XDG_RUNTIME_DIR="$WORK/runtime"
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+unset GIT_CONFIG GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+      GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+      GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS 2>/dev/null || true
 cat > "$WORK/bin/chezmoi" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$*" >> "$CALLS"
