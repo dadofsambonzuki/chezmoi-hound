@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.10
+
+- **The whole brief stays on the protected input path for every agent.**
+  Claude, Codex, Gemini and OpenCode now read the brief (including the private
+  changed-path names) plus the diff from stdin, with no prompt or message
+  argument carrying either; Hermes continues to read the combined query from
+  its bound `--query-file`. Nothing private appears in `timeout`/`bwrap` or
+  agent argv.
+- **The ignore/apply confirm shows the exact frozen selection.** `confirmedDetail`
+  is captured alongside `confirmedPaths` when the confirm opens and drives the
+  displayed list, count and button label, so a refresh cannot show different
+  files from the ones the action will affect.
+- **The credential test isolates Git before creating its fixture.** `HOME`,
+  `XDG_CONFIG_HOME`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL` and inherited
+  `GIT_*` variables are set before `git init`, with an empty `--template`,
+  `--no-verify`, and no hook path; the repo fixture now also carries a
+  canary-named changed path that the argv scan rejects if it leaks.
+- Measured: `tests/hound-credcheck.sh` exits 0 with `argv_leak=[]` for all five
+  agents (key, brief path and diff never in argv), including under a hostile
+  global git config/hooks; commit-reviewed 24 ok, ignore 6 ok, apply 11 ok.
+
 ## 1.2.9
 
 - **Suggest keeps the provider key and dotfile diff out of process arguments.**

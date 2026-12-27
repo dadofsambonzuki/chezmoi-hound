@@ -458,26 +458,33 @@ ai_run() {
     [ -n "$ai_exe" ] || ai_exe=$1
     ai_real=$(readlink -f "$ai_exe" 2>/dev/null || true)
     case "$1" in
+        # The whole brief - including the changed-path names - goes on the
+        # protected input path, never in argv where `ps`/proc could read it.
+        # These CLIs all read the prompt from stdin; the two that take a prompt
+        # from a private file use the read-only share below.
         claude)   ai_t=90
-                  set -- "$ai_exe" -p --tools '' "$(cat "$2")" ;;
-        codex)    set -- "$ai_exe" exec -s read-only --skip-git-repo-check "$(cat "$2")" ;;
+                  set -- "$ai_exe" -p --tools ''
+                  by_stdin=0
+                  by_stdin_join=1 ;;
+        codex)    set -- "$ai_exe" exec -s read-only --skip-git-repo-check -
+                  by_stdin=0
+                  by_stdin_join=1 ;;
         gemini)   ai_t=90
-                  set -- "$ai_exe" --approval-mode plan -p "$(cat "$2")" ;;
+                  set -- "$ai_exe" --approval-mode plan
+                  by_stdin=0
+                  by_stdin_join=1 ;;
         opencode)
-                  # The diff is attached from a private file inside the sandbox:
-                  # putting the dotfile diff in argv exposes it to `ps`/proc for
-                  # other processes running as this user. The message argument
-                  # stays the prompt/brief only.
-                  if [ -z "$share" ]; then printf 'HOUND-SUGGEST err=no private prompt file\n' >&2; return 1; fi
-                  head -c 12000 "$in_drift" > "$share/drift" 2>/dev/null || true
-                  chmod 600 "$share/drift" 2>/dev/null || true
-                  set -- "$ai_exe" run --agent plan --file "$HOME/.hound-share/drift" "$(cat "$in_brief")"
-                  by_stdin=0 ;;
+                  # No message argument: with stdin piped, opencode reads the
+                  # whole prompt from stdin.
+                  set -- "$ai_exe" run --agent plan
+                  by_stdin=0
+                  by_stdin_join=1 ;;
         # -t todo is the toolset with no shell, no file access and no fetch. That
         # it really lacks them was measured, not assumed: asked to run `id -un`
         # and to write a file, it did neither and said so.
-        # The query is read from the bound file (--query-file), so the private
-        # diff is never in the process arguments where `ps`/proc could read it.
+        # The query is read from the bound file (--query-file), so the whole
+        # brief and the private diff are never in the process arguments where
+        # `ps`/proc could read them.
         hermes)
                   if [ -z "$share" ]; then printf 'HOUND-SUGGEST err=no private prompt file\n' >&2; return 1; fi
                   { printf '%s\n\n' "$(cat "$in_brief")"; head -c 12000 "$in_drift"; } > "$share/query" 2>/dev/null || true
@@ -687,7 +694,10 @@ HOUNDPLUGIN
     if [ "$by_stdin" = 1 ]; then
         timeout -k 2 "$ai_t" "$@" <"$in_drift"
     elif [ "$by_stdin_join" = 1 ]; then
-        { cat "$in_brief"; printf '\nChanges:\n'; head -c 12000 "$in_drift"; } | timeout -k 2 "$ai_t" "$@"
+        # The whole prompt: the brief (which carries the changed-path names and
+        # the untrusted-data fence) followed by the diff. It reaches the agent on
+        # stdin, so none of it is visible in the process arguments.
+        { cat "$in_brief"; cat "$in_drift"; } | timeout -k 2 "$ai_t" "$@"
     else
         timeout -k 2 "$ai_t" "$@"
     fi

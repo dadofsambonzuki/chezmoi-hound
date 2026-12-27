@@ -10,7 +10,8 @@
 # `suggest` leg through the shipped script with a fake agent on PATH, and report
 # which planted names reach the process - its environment, and the .env file
 # the sandbox hands it. Names only - never a value. It also fails if any planted
-# key or the diff canary appears in any process's /proc/<pid>/cmdline.
+# key, the diff canary, or the private changed-path name appears in any process's
+# /proc/<pid>/cmdline.
 set -u
 umask 077
 
@@ -23,18 +24,26 @@ trap 'rm -rf "$W"' EXIT INT TERM
 H=$W/home
 SRC=$W/src
 FAKE=$W/bin
-mkdir -p "$H/.hermes" "$FAKE" "$SRC"
-git -C "$SRC" init -q
+TEMPLATE=$W/no-template
+export HOME=$H
+export XDG_CONFIG_HOME="$H/.config"
+export PATH="$FAKE:/usr/share/omarchy/bin:/usr/bin:/bin"
+# Git fixture isolation: no real user/system config, no inherited repo env, no
+# hook templates. This must be in place before `git init`, not just before commit.
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG_COUNT \
+      GIT_CONFIG_PARAMETERS 2>/dev/null || true
+mkdir -p "$H/.hermes" "$FAKE" "$SRC" "$TEMPLATE"
+git -C "$SRC" init -q --template="$TEMPLATE"
 git -C "$SRC" config user.name t
 git -C "$SRC" config user.email t@example.com
 git -C "$SRC" config commit.gpgsign false
-printf 'base\n' > "$SRC/.canary"
-git -C "$SRC" add .canary
-git -C "$SRC" commit -qm base
-printf 'DIFF-CANARY-7f3a\n' >> "$SRC/.canary"
-
-export HOME=$H
-export PATH="$FAKE:/usr/share/omarchy/bin:/usr/bin:/bin"
+printf 'base\n' > "$SRC/PRIVATE-PATH-CANARY-9c2e"
+git -C "$SRC" add PRIVATE-PATH-CANARY-9c2e
+git -C "$SRC" commit --no-verify -qm base
+printf 'DIFF-CANARY-7f3a\n' >> "$SRC/PRIVATE-PATH-CANARY-9c2e"
 
 # The shipped script's only chezmoi call here is an empty drift preview.
 cat > "$FAKE/chezmoi" <<'EOF'
@@ -146,7 +155,7 @@ henv="none"
 argvleak=""
 for f in /proc/[0-9]*/cmdline; do
     [ -r "$f" ] || continue
-    if tr '\0' ' ' < "$f" 2>/dev/null | grep -qE 'PLANT-|DIFF-CANARY'; then
+    if tr '\0' ' ' < "$f" 2>/dev/null | grep -qE 'PLANT-|DIFF-CANARY|PRIVATE-PATH-CANARY'; then
         argvleak="${argvleak}$(basename "$(dirname "$f")"),"
     fi
 done
@@ -171,7 +180,7 @@ echo "=== what each agent's process can see (all provider keys planted)"
 echo "    expected: claude only ANTHROPIC_API_KEY, codex only OPENAI_API_KEY,"
 echo "              gemini only GEMINI_API_KEY, opencode none, hermes only"
 echo "              OPENROUTER_API_KEY in env and in its .env"
-echo "              and argv_leak=[] for every agent (key and diff never in argv)"
+echo "              and argv_leak=[] for every agent (key, brief/path and diff never in argv)"
 for a in claude codex gemini opencode hermes; do
     out=$("$A" suggest --source "$SRC" --ai "$a" 2>&1 | grep 'err=' | head -1)
     line=$(printf '%s' "$out" | sed 's/^HOUND-SUGGEST err=//')
