@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.8
+
+- **The credential check uses only a throwaway home and synthetic keys.** The
+  1.2.7 review follow-up found `tests/hound-credcheck.sh` copied the real
+  `~/.hermes/.env` to a predictable `/tmp` path without private permissions,
+  left the backup behind, and modified the real `.env` in place (high, issue
+  #18606 comment 8120605839). The script now creates one private `mktemp`
+  directory, runs the `suggest` leg with `HOME` pointed there and only
+  synthetic key-shaped lines in its `.hermes/.env`, and removes the whole
+  fixture on exit; the real `HOME` and its `.env` are never read or written.
+- Measured: `tests/hound-credcheck.sh` reports claude only `ANTHROPIC_API_KEY`,
+  codex only `OPENAI_API_KEY`, gemini only `GEMINI_API_KEY`, opencode none and
+  hermes only `OPENROUTER_API_KEY` in env and its trimmed `.env`.
+
 ## 1.2.7
 
 - **A reviewed commit takes only the files the panel showed, not the whole
