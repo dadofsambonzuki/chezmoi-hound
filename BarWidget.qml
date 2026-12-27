@@ -83,8 +83,13 @@ Panel {
   property int unpushed: 0
   property int total: 0
   property var detail: []
+  // The exact strings the reading delivered, never display-sanitised: these are
+  // what --path / --repo-line receive. detail/repoDetail above are only what the
+  // panel shows (plain() strips markup/control characters and truncates).
+  property var rawDetail: []
   property var commits: []
   property var repoDetail: []
+  property var rawRepoDetail: []
   property var recentCommits: []      // "<sha>  <subject>", newest first
   property var notes: []
   property string stamp: ""
@@ -133,6 +138,9 @@ Panel {
   // The ignore confirm. It has no entry: the paths are already named under the
   // button, so the confirm says what will be written and nothing else.
   property bool ignoring: false       // the .chezmoiignore confirm is open
+  // The raw --path list captured when the ignore/apply confirm opened. A later
+  // reading cannot silently change or empty what that confirmation is for.
+  property var confirmedPaths: []
   // The apply confirm - same shape, same reason for asking: it is the only
   // action here that writes to $HOME.
   property bool applying: false       // the apply-the-source confirm is open
@@ -154,6 +162,7 @@ Panel {
     var lines = text.split("\n")
     var home = -1, repo = -1, unpushed = -1, total = -1
     var detail = [], commits = [], repoDetail = [], notes = [], recent = []
+    var rawDetail = [], rawRepoDetail = []
     var src = "", branch = "", upstream = "", stamp = "", problem = ""
 
     for (var i = 0; i < lines.length; i++) {
@@ -167,9 +176,19 @@ Panel {
       else if (key === "repo") repo = countOf(value)
       else if (key === "unpushed") unpushed = countOf(value)
       else if (key === "total") total = countOf(value)
-      else if (key === "file") { if (detail.length < 10) detail.push(plain(value)) }
+      else if (key === "file") {
+        if (detail.length < 10) {
+          detail.push(plain(value))
+          rawDetail.push(value)
+        }
+      }
       else if (key === "commit") { if (commits.length < 8) commits.push(plain(value)) }
-      else if (key === "repofile") { if (repoDetail.length < 10) repoDetail.push(plain(value)) }
+      else if (key === "repofile") {
+        if (repoDetail.length < 10) {
+          repoDetail.push(plain(value))
+          rawRepoDetail.push(value)
+        }
+      }
       else if (key === "recent") {
         // One record, three tabs: <sha> <when> <subject>.
         var parts = value.split("\t")
@@ -201,8 +220,10 @@ Panel {
     root.unpushed = unpushed
     root.total = total
     root.detail = detail
+    root.rawDetail = rawDetail
     root.commits = commits
     root.repoDetail = repoDetail
+    root.rawRepoDetail = rawRepoDetail
     root.recentCommits = recent
     root.notes = notes
     root.reportedSource = src
@@ -307,6 +328,7 @@ Panel {
   // what a click runs and one place that refreshes the badge afterwards.
   function runAction(what) {
     if (actionProc.running || root.running !== "") return
+    if ((what === "ignore" || what === "apply") && root.confirmedPaths.length === 0) return
     root.logLines = []
     root.result = ""
     root.resultText = ""
@@ -322,30 +344,29 @@ Panel {
       // One commit, named by its own sha: never a range, never a reflog word.
       args = ["undo", "--commit", root.undoSha]
     } else if (what === "ignore" || what === "apply") {
-      // The paths the panel is showing, named one at a time - both the answer
-      // that stops managing them and the answer that puts the source's version
-      // back. The script will fall back to whatever is drifting if it is given
-      // none, but the panel already knows which ones its button was pressed
-      // against, and a list the person can see before pressing is worth more
-      // than one it works out.
+      // The raw paths captured when the confirm opened, named one at a time -
+      // both the answer that stops managing them and the answer that puts the
+      // source's version back. They are the exact strings the reading delivered,
+      // not the display-sanitised detail; a later reading cannot change them.
       args = [what]
-      for (var i = 0; i < root.detail.length; i++) {
-        var p = String(root.detail[i]).replace(/^\s+/, "")
+      for (var i = 0; i < root.confirmedPaths.length; i++) {
+        var p = String(root.confirmedPaths[i])
         if (p !== "") args.push("--path", p)
       }
     } else {
       args = ["commit"]
       // What the panel is showing, named one at a time: the drift targets and the
-      // source repo's own uncommitted lines. The script stages only these, so a
-      // source file that appeared after the panel was drawn (the source tree is
-      // writable by anything here) cannot enter a commit the person confirmed
-      // from a stale list - it is reported and left for the next press.
-      for (var j = 0; j < root.detail.length; j++) {
-        var hp = String(root.detail[j]).replace(/^\s+/, "")
+      // source repo's own uncommitted lines (raw, not display-cleaned). The script
+      // stages only these, so a source file that appeared after the panel was
+      // drawn (the source tree is writable by anything here) cannot enter a commit
+      // the person confirmed from a stale list - it is reported and left for the
+      // next press.
+      for (var j = 0; j < root.rawDetail.length; j++) {
+        var hp = String(root.rawDetail[j])
         if (hp !== "") args.push("--path", hp)
       }
-      for (var k = 0; k < root.repoDetail.length; k++) {
-        var rl = String(root.repoDetail[k])
+      for (var k = 0; k < root.rawRepoDetail.length; k++) {
+        var rl = String(root.rawRepoDetail[k])
         if (rl !== "") args.push("--repo-line", rl)
       }
       if (root.lastMessage !== "") args.push("--message", root.lastMessage)
@@ -418,10 +439,12 @@ Panel {
   // happens on the second press. Nothing moves in $HOME either way - this adds
   // lines to the source's .chezmoiignore, which is why the confirm says so.
   function askIgnore() {
-    if (root.running !== "" || actionProc.running || root.detail.length === 0) return
+    root.confirmedPaths = []
+    if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.applying = false
     root.undoRow = ""
+    root.confirmedPaths = root.rawDetail.slice()
     root.ignoring = true
   }
 
@@ -431,6 +454,7 @@ Panel {
 
   function runIgnore() {
     root.ignoring = false
+    if (root.confirmedPaths.length === 0) return
     root.runAction("ignore")
   }
 
@@ -441,10 +465,12 @@ Panel {
   // a target that has changed since it last wrote it, and the script reports
   // those paths rather than overwriting them.
   function askApply() {
-    if (root.running !== "" || actionProc.running || root.detail.length === 0) return
+    root.confirmedPaths = []
+    if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.ignoring = false
     root.undoRow = ""
+    root.confirmedPaths = root.rawDetail.slice()
     root.applying = true
   }
 
@@ -454,6 +480,7 @@ Panel {
 
   function runApply() {
     root.applying = false
+    if (root.confirmedPaths.length === 0) return
     root.runAction("apply")
   }
 

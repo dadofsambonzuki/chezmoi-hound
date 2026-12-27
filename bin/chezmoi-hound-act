@@ -402,6 +402,16 @@ ai_run() {
     # ...and the agent's name, for the same reason: the mount table further down
     # is per-agent, and by the time it is built "$1" is a command line.
     in_ai=$1
+    # A per-run directory bound read-only into the sandbox: it carries the
+    # provider key (so the key never has to appear in bwrap/timeout argv) and,
+    # for the CLIs that take prompt content from a file, the private diff or
+    # prompt. Nothing here is passed as a command-line argument's value.
+    share=""
+    if [ -n "${work:-}" ]; then
+        share=$work/ai-share
+        mkdir -p "$share" 2>/dev/null || share=""
+        [ -n "$share" ] && chmod 700 "$share" 2>/dev/null || true
+    fi
     # Which credential the chosen agent's transport actually takes, named exactly.
     # A name-shaped filter is not a boundary: "the variables that look like a key"
     # copies whichever other integrations happen to sit beside the real one - the
@@ -453,15 +463,26 @@ ai_run() {
         codex)    set -- "$ai_exe" exec -s read-only --skip-git-repo-check "$(cat "$2")" ;;
         gemini)   ai_t=90
                   set -- "$ai_exe" --approval-mode plan -p "$(cat "$2")" ;;
-        opencode) set -- "$ai_exe" run --agent plan "$(cat "$2")
-
-$(head -c 12000 "$3")" ;;
+        opencode)
+                  # The diff is attached from a private file inside the sandbox:
+                  # putting the dotfile diff in argv exposes it to `ps`/proc for
+                  # other processes running as this user. The message argument
+                  # stays the prompt/brief only.
+                  if [ -z "$share" ]; then printf 'HOUND-SUGGEST err=no private prompt file\n' >&2; return 1; fi
+                  head -c 12000 "$in_drift" > "$share/drift" 2>/dev/null || true
+                  chmod 600 "$share/drift" 2>/dev/null || true
+                  set -- "$ai_exe" run --agent plan --file "$HOME/.hound-share/drift" "$(cat "$in_brief")"
+                  by_stdin=0 ;;
         # -t todo is the toolset with no shell, no file access and no fetch. That
         # it really lacks them was measured, not assumed: asked to run `id -un`
         # and to write a file, it did neither and said so.
-        hermes)   set -- env -u HERMES_SESSION_SOURCE "$ai_exe" -t todo -z "$(cat "$2")
-
-$(head -c 12000 "$3")"
+        # The query is read from the bound file (--query-file), so the private
+        # diff is never in the process arguments where `ps`/proc could read it.
+        hermes)
+                  if [ -z "$share" ]; then printf 'HOUND-SUGGEST err=no private prompt file\n' >&2; return 1; fi
+                  { printf '%s\n\n' "$(cat "$in_brief")"; head -c 12000 "$in_drift"; } > "$share/query" 2>/dev/null || true
+                  chmod 600 "$share/query" 2>/dev/null || true
+                  set -- env -u HERMES_SESSION_SOURCE "$ai_exe" chat --query-file "$HOME/.hound-share/query" --oneshot -Q -t todo
                   by_stdin=0 ;;
         *)        set -- sh -c "$1"
                   by_stdin=0
@@ -634,14 +655,29 @@ HOUNDPLUGIN
     # was handed and installs nothing. The flag exists in hermes itself for exactly
     # this - a launch that must not install anything.
     [ "$in_ai" = hermes ] && env_opts="$env_opts --setenv HERMES_DISABLE_LAZY_INSTALLS 1"
+    keyname=""
     if [ -n "$ai_key_env" ]; then
-        eval "sandbox_value=\${$ai_key_env:-}"
-        [ -n "$sandbox_value" ] && env_opts="$env_opts --setenv $ai_key_env $sandbox_value"
+        eval "key_value=\${$ai_key_env:-}"
+        if [ -n "$key_value" ] && [ -n "$share" ]; then
+            printf '%s' "$key_value" > "$share/key" 2>/dev/null || true
+            chmod 600 "$share/key" 2>/dev/null || true
+            keyname=$ai_key_env
+        fi
+        unset key_value
     fi
 
     # Network stays: the provider transport is the one thing the agent is here to
     # reach, and with the filesystem allowlisted and the environment cleared there
     # is nothing of the user's in reach to send through it.
+    if [ -n "$share" ] && [ -d "$share" ]; then
+        sandbox_opts="$sandbox_opts --ro-bind $share $HOME/.hound-share"
+    fi
+    if [ -n "$keyname" ]; then
+        # The credential reaches the agent through its own environment, read from
+        # the bound file by this tiny wrapper. It never appears in the bwrap or
+        # timeout argv, where any same-user process could read it via /proc.
+        set -- sh -c 'keyname=$1; shift; if [ -s "$HOME/.hound-share/key" ]; then v=$(cat "$HOME/.hound-share/key"); export "$keyname=$v"; fi; exec "$@"' sh "$keyname" "$@"
+    fi
     # shellcheck disable=SC2086
     set -- bwrap --die-with-parent --unshare-pid --unshare-uts --unshare-ipc \
            $env_opts \

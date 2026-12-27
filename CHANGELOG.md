@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.2.9
+
+- **Suggest keeps the provider key and dotfile diff out of process arguments.**
+  The 1.2.8 review follow-up found the live Suggest path passed the transport
+  key as a `bwrap --setenv` argument and gave OpenCode and Hermes the private
+  diff in their prompt argv, visible to same-user processes through
+  `/proc/<pid>/cmdline` (high, issue #18606 comment 8121747621). The key is now
+  written to a 0600 file in a per-run directory bound read-only into the
+  sandbox and exported by a tiny wrapper inside it; OpenCode attaches the diff
+  with `--file` from the same directory and Hermes reads its query from
+  `--query-file`, so neither the key nor the diff appears in `timeout`/`bwrap`
+  or agent argv.
+- **Apply and ignore use the raw confirmed paths.** The panel now keeps the
+  exact strings from the reading separately from the display-sanitised detail
+  (which strips `<>&`/control characters and truncates at 200), and snapshots
+  those raw paths when the confirm opens; an empty selection stops the action
+  instead of falling back to all drift. Commit's `--repo-line` list is raw too.
+- Measured: `tests/hound-credcheck.sh` now scans every process's cmdline for
+  the planted key/canary and reports `argv_leak=[]` for all five agents (and
+  fails on the old code).
+
 ## 1.2.8
 
 - **The credential check uses only a throwaway home and synthetic keys.** The
