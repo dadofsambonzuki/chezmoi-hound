@@ -141,6 +141,9 @@ Panel {
   // The raw --path list captured when the ignore/apply confirm opened. A later
   // reading cannot silently change or empty what that confirmation is for.
   property var confirmedPaths: []
+  // The matching display strings, frozen with confirmedPaths so the panel names
+  // exactly the files that pressing the button will affect.
+  property var confirmedDetail: []
   // The apply confirm - same shape, same reason for asking: it is the only
   // action here that writes to $HOME.
   property bool applying: false       // the apply-the-source confirm is open
@@ -440,16 +443,20 @@ Panel {
   // lines to the source's .chezmoiignore, which is why the confirm says so.
   function askIgnore() {
     root.confirmedPaths = []
+    root.confirmedDetail = []
     if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.applying = false
     root.undoRow = ""
     root.confirmedPaths = root.rawDetail.slice()
+    root.confirmedDetail = root.detail.slice()
     root.ignoring = true
   }
 
   function cancelIgnore() {
     root.ignoring = false
+    root.confirmedPaths = []
+    root.confirmedDetail = []
   }
 
   function runIgnore() {
@@ -466,16 +473,20 @@ Panel {
   // those paths rather than overwriting them.
   function askApply() {
     root.confirmedPaths = []
+    root.confirmedDetail = []
     if (root.running !== "" || actionProc.running || root.rawDetail.length === 0) return
     root.asking = false
     root.ignoring = false
     root.undoRow = ""
     root.confirmedPaths = root.rawDetail.slice()
+    root.confirmedDetail = root.detail.slice()
     root.applying = true
   }
 
   function cancelApply() {
     root.applying = false
+    root.confirmedPaths = []
+    root.confirmedDetail = []
   }
 
   function runApply() {
@@ -959,7 +970,7 @@ Panel {
             }
 
             Repeater {
-              model: root.detail
+              model: root.confirmedDetail
               Text {
                 width: parent.width
                 textFormat: Text.PlainText
@@ -976,7 +987,7 @@ Panel {
               width: parent.width
               textFormat: Text.PlainText
               text: "Goes in the source's .chezmoiignore, so chezmoi stops managing "
-                + "and counting " + root.plural(root.detail.length, "path") + ". Nothing in "
+                + "and counting " + root.plural(root.confirmedDetail.length, "path") + ". Nothing in "
                 + "your home is deleted, moved or changed, and the edit to .chezmoiignore "
                 + "is itself uncommitted until you capture it."
               color: root.bar.foreground
@@ -990,7 +1001,7 @@ Panel {
               spacing: Style.space(8)
 
               Button {
-                text: "Add " + root.plural(root.detail.length, "path") + " to .chezmoiignore"
+                text: "Add " + root.plural(root.confirmedDetail.length, "path") + " to .chezmoiignore"
                 foreground: root.bar.foreground
                 fontFamily: root.bar.fontFamily
                 fontSize: Style.font.bodySmall
@@ -1032,7 +1043,7 @@ Panel {
             }
 
             Repeater {
-              model: root.detail
+              model: root.confirmedDetail
               Text {
                 width: parent.width
                 textFormat: Text.PlainText
@@ -1048,7 +1059,7 @@ Panel {
             Text {
               width: parent.width
               textFormat: Text.PlainText
-              text: "Puts the source's version of " + root.plural(root.detail.length, "that path")
+              text: "Puts the source's version of " + root.plural(root.confirmedDetail.length, "that path")
                 + " back in your home. This is how drift clears for a file chezmoi generates "
                 + "itself, which cannot be captured and should not be ignored. A path you have "
                 + "edited since chezmoi last wrote it is left alone and reported, never "
@@ -1064,7 +1075,7 @@ Panel {
               spacing: Style.space(8)
 
               Button {
-                text: "Apply " + root.plural(root.detail.length, "path") + " from the source"
+                text: "Apply " + root.plural(root.confirmedDetail.length, "path") + " from the source"
                 foreground: root.bar.foreground
                 fontFamily: root.bar.fontFamily
                 fontSize: Style.font.bodySmall
