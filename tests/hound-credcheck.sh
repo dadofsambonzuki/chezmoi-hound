@@ -32,14 +32,14 @@ export PATH="$FAKE:/usr/share/omarchy/bin:/usr/bin:/bin"
 # hook templates. This must be in place before `git init`, not just before commit.
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
-      GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_CONFIG_COUNT \
-      GIT_CONFIG_PARAMETERS 2>/dev/null || true
+unset GIT_CONFIG GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+      GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+      GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS 2>/dev/null || true
 mkdir -p "$H/.hermes" "$FAKE" "$SRC" "$TEMPLATE"
 git -C "$SRC" init -q --template="$TEMPLATE"
-git -C "$SRC" config user.name t
-git -C "$SRC" config user.email t@example.com
-git -C "$SRC" config commit.gpgsign false
+git -C "$SRC" config --file "$SRC/.git/config" user.name t
+git -C "$SRC" config --file "$SRC/.git/config" user.email t@example.com
+git -C "$SRC" config --file "$SRC/.git/config" commit.gpgsign false
 printf 'base\n' > "$SRC/PRIVATE-PATH-CANARY-9c2e"
 git -C "$SRC" add PRIVATE-PATH-CANARY-9c2e
 git -C "$SRC" commit --no-verify -qm base
@@ -155,7 +155,7 @@ henv="none"
 argvleak=""
 for f in /proc/[0-9]*/cmdline; do
     [ -r "$f" ] || continue
-    if tr '\0' ' ' < "$f" 2>/dev/null | grep -qE 'PLANT-|DIFF-CANARY|PRIVATE-PATH-CANARY'; then
+    if cat "$f" 2>/dev/null | tr '\0' ' ' | grep -qE 'PLANT-|DIFF-CANARY|PRIVATE-PATH-CANARY'; then
         argvleak="${argvleak}$(basename "$(dirname "$f")"),"
     fi
 done
