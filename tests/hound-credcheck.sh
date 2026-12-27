@@ -9,7 +9,8 @@
 # (and synthetic key-shaped lines in the throwaway ~/.hermes/.env), run a
 # `suggest` leg through the shipped script with a fake agent on PATH, and report
 # which planted names reach the process - its environment, and the .env file
-# the sandbox hands it. Names only - never a value.
+# the sandbox hands it. Names only - never a value. It also fails if any planted
+# key or the diff canary appears in any process's /proc/<pid>/cmdline.
 set -u
 umask 077
 
@@ -24,6 +25,13 @@ SRC=$W/src
 FAKE=$W/bin
 mkdir -p "$H/.hermes" "$FAKE" "$SRC"
 git -C "$SRC" init -q
+git -C "$SRC" config user.name t
+git -C "$SRC" config user.email t@example.com
+git -C "$SRC" config commit.gpgsign false
+printf 'base\n' > "$SRC/.canary"
+git -C "$SRC" add .canary
+git -C "$SRC" commit -qm base
+printf 'DIFF-CANARY-7f3a\n' >> "$SRC/.canary"
 
 export HOME=$H
 export PATH="$FAKE:/usr/share/omarchy/bin:/usr/bin:/bin"
@@ -135,7 +143,14 @@ hits=$(cat /proc/self/environ | tr '\0' '\n' | awk -F= '/PLANT-/{printf "%s,", $
 all=$(cat /proc/self/environ | tr '\0' '\n' | awk -F= '{printf "%s,", $1}')
 henv="none"
 [ -f "$HOME/.hermes/.env" ] && henv=$(awk -F= '{printf "%s,", $1}' "$HOME/.hermes/.env")
-printf 'PROBE plant_hits=[%s] env=[%s] hermes_env=[%s]\n' "$hits" "$all" "$henv" 1>&2
+argvleak=""
+for f in /proc/[0-9]*/cmdline; do
+    [ -r "$f" ] || continue
+    if tr '\0' ' ' < "$f" 2>/dev/null | grep -qE 'PLANT-|DIFF-CANARY'; then
+        argvleak="${argvleak}$(basename "$(dirname "$f")"),"
+    fi
+done
+printf 'PROBE plant_hits=[%s] env=[%s] hermes_env=[%s] argv_leak=[%s]\n' "$hits" "$all" "$henv" "$argvleak" 1>&2
 exit 1
 EOFA
     chmod +x "$FAKE/$a"
@@ -150,15 +165,23 @@ export FAKE_BWRAP_ROOT
 echo "isolated home: $H"
 echo "planted provider keys in parent environment: $(env | grep -c 'PLANT-')"
 
+fail=0
 echo
 echo "=== what each agent's process can see (all provider keys planted)"
 echo "    expected: claude only ANTHROPIC_API_KEY, codex only OPENAI_API_KEY,"
 echo "              gemini only GEMINI_API_KEY, opencode none, hermes only"
 echo "              OPENROUTER_API_KEY in env and in its .env"
+echo "              and argv_leak=[] for every agent (key and diff never in argv)"
 for a in claude codex gemini opencode hermes; do
     out=$("$A" suggest --source "$SRC" --ai "$a" 2>&1 | grep 'err=' | head -1)
-    printf '%-9s %s\n' "$a" "$(printf '%s' "$out" | sed 's/^HOUND-SUGGEST err=//')"
+    line=$(printf '%s' "$out" | sed 's/^HOUND-SUGGEST err=//')
+    printf '%-9s %s\n' "$a" "$line"
+    case "$line" in
+        *'argv_leak=[]'*) ;;
+        *) echo "FAIL: $a leaked a planted/canary value in process arguments or produced no probe" >&2; fail=1 ;;
+    esac
 done
 
 echo
 echo "=== throwaway fixture is discarded on exit (nothing was written to the real HOME)"
+[ "$fail" -eq 0 ]
