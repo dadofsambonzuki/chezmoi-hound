@@ -17,7 +17,9 @@
 #      reviewed file in that directory is committed.
 #   5. a reviewed filename that looks like a pathspec (`*`) is staged literally:
 #      only that file is committed, never an unreviewed file it would match.
-#   6. with no --path / --repo-line (a bare CLI `commit`), everything is committed
+#   6. a file already staged in the index before the panel opened does not ride
+#      along in the reviewed commit; it stays staged for its own commit.
+#   7. with no --path / --repo-line (a bare CLI `commit`), everything is committed
 #      as before.
 set -u
 
@@ -148,6 +150,32 @@ else
   ok "unreviewed file is NOT swept in by a star pathspec"
 fi
 case "$out" in *'left alone, not shown before confirming: unseen.json'*) ok "unreviewed file beside a star-named file is reported left alone" ;; *) no "unreviewed file beside a star-named file is reported left alone" ;; esac
+
+echo "== an already-staged file outside the reviewed list stays out of the commit =="
+mk_repo
+printf 'preexisting\n' > "$W/src/already-staged.txt"
+git -C "$W/src" add already-staged.txt
+: > "$CALLS"; : > "$ADDS"
+out=$(HOME="$W/home" sh "$ACT" commit --source "$W/src" \
+  --path .bashrc \
+  --repo-line '?? shown.json' --repo-line ' M dot_tracked' \
+  --message 'reviewed only' 2>&1)
+echo "$out" | sed 's/^/     /'
+committed=$(git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | sort | tr '\n' ' ')
+echo "     committed: $committed"
+if git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq 'shown.json'; then
+  ok "reviewed file is committed while other index entries exist"
+else
+  no "reviewed file is committed while other index entries exist"
+fi
+if git -C "$W/src" diff-tree --no-commit-id --name-only -r HEAD | grep -Fxq 'already-staged.txt'; then
+  no "already-staged unreviewed file is NOT committed"
+else
+  ok "already-staged unreviewed file is NOT committed"
+fi
+status=$(git -C "$W/src" status --porcelain)
+echo "     status: $(printf '%s' "$status" | tr '\n' '|')"
+case "$status" in *'A  already-staged.txt'*) ok "already-staged file remains staged for its own commit" ;; *) no "already-staged file remains staged for its own commit ($status)" ;; esac
 
 echo "== bare CLI (no reviewed list: whole-tree, as before) =="
 mk_repo
