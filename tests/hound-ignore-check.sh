@@ -16,7 +16,17 @@ pass=0; fail=0
 ok() { printf 'ok   %s\n' "$1"; pass=$((pass + 1)); }
 no() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 
-mkdir -p "$W/bin" "$W/home"
+export HOME="$W/home"
+export XDG_CONFIG_HOME="$W/home/.config"
+export XDG_RUNTIME_DIR="$W/runtime"
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null
+unset GIT_CONFIG GIT_CONFIG_SYSTEM GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE \
+      GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR \
+      GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS 2>/dev/null || true
+
+mkdir -p "$W/bin" "$W/home" "$W/runtime" "$W/no-template"
+chmod 700 "$W/runtime"
 cat > "$W/bin/chezmoi" <<'EOF'
 #!/bin/sh
 case "$*" in
@@ -29,10 +39,10 @@ export PATH="$W/bin:$PATH"
 
 mk_repo() {
   rm -rf "$W/src" && mkdir -p "$W/src" &&
-    git -C "$W/src" init -q &&
-    git -C "$W/src" config user.name t &&
-    git -C "$W/src" config user.email t@example.com &&
-    git -C "$W/src" config commit.gpgsign false
+    git -C "$W/src" init -q --template="$W/no-template" &&
+    git -C "$W/src" config --file "$W/src/.git/config" user.name t &&
+    git -C "$W/src" config --file "$W/src/.git/config" user.email t@example.com &&
+    git -C "$W/src" config --file "$W/src/.git/config" commit.gpgsign false
 }
 
 echo "chezmoi-hound-act ignore, against a fake chezmoi:"

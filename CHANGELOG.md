@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.12
+
+- **Manual installation is documented.** The README now states that Omarchy does not ship `chezmoi`, gives the separate install step (`omarchy-pkg-add chezmoi`) before the plugin add command, and calls the plugin's marketplace setup Manual rather than Standard. The other requirements are marked as part of Omarchy or optional for Suggest.
+- **Apply and Ignore confirmations are bound to the reviewed source directory.** The reading's raw `source` path is frozen with the confirmed paths and passed explicitly as `--source`; changing the source-directory setting after the reading cannot redirect a confirmation to another tree. The confirmation display is already frozen with the same selection.
+- **The Hermes credential is read without shell evaluation.** The provider variable name is validated as a plain identifier and its value is fetched directly with `printenv`, removing the last `eval` from the action script.
+- **The other fixtures isolate Git configuration and the runtime lock.** `hound-commit-reviewed-check.sh`, `hound-ignore-check.sh` and `hound-apply-check.sh` now use a disposable `HOME`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, unset inherited `GIT_*` overrides, empty Git templates and `--no-verify` for their fixtures.
+- Measured: all five test scripts pass (credcheck `argv_leak=[]` for all five agents; commit-reviewed 24 ok; ignore 6 ok; apply 11 ok). The README's documented installation path is the manual one.
+
 ## 1.2.11
 
 - **Credential-test Git isolation also clears `GIT_CONFIG`.** Inherited
